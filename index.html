@@ -52,7 +52,7 @@
   <button class="bigbtn" id="btnPlay">▶ PLAY</button>
   <div class="grid" id="levelGrid"></div>
   <div class="hint">Mouse / touch / SPACE — hold to grapple, let go to release<br>R — restart level</div>
-  <div class="hint" style="margin-top:6px">Stick Swing v1.2</div>
+  <div class="hint" style="margin-top:6px">Stick Swing v1.3</div>
 </div>
 
 <div class="overlay hidden" id="winOv">
@@ -84,7 +84,8 @@ window.addEventListener('resize', resize); resize();
 
 const GRAV = 2150;            // gravity px/s^2
 const HOOK_RANGE = 545;       // max grapple distance
-const PUMP = 165;             // swing pump acceleration while hooked
+const PUMP = 650;             // swing pump acceleration while hooked
+const SHORTEN = 70;           // rope shorten speed while holding (lifts player into the swing)
 const REHOOK_GRACE = 0.35;    // seconds before the just-released anchor can be re-grabbed
 const AIR_DRAG = 0.06;        // tiny air drag
 
@@ -248,7 +249,7 @@ function collideSet(list, restitution, minBounce, isPad){
       let bounce = -vn * restitution;
       if(isPad) bounce = Math.max(bounce, minBounce);
       const tx = P.vx - vn * hit.nx, ty = P.vy - vn * hit.ny;
-      const fr = isPad ? 0.995 : 0.996;
+      const fr = isPad ? 0.995 : (P.hooked ? 1.0 : 0.996);
       P.vx = tx * fr + hit.nx * bounce;
       P.vy = ty * fr + hit.ny * bounce;
       if(isPad && bounce > 200){ sfx.bounce(); burst(P.x, P.y + P.r, 8, '#ff4757'); }
@@ -272,7 +273,11 @@ function step(dt){
   P.vy += GRAV * dt;
   P.vx -= P.vx * AIR_DRAG * dt; P.vy -= P.vy * AIR_DRAG * dt * 0.4;
 
-  // rope: fixed length (set at grab), constraint applied after position update
+  // rope shortens while holding (floor: max(150, 55% of grab length)) so a standing start lifts off into a real swing
+  if(P.hooked){
+    const floor = Math.max(150, P.rope0 * 0.55);
+    P.ropeLen = Math.max(floor, P.ropeLen - SHORTEN * dt);
+  }
   P.x += P.vx * dt; P.y += P.vy * dt;
   if(P.hooked){
     const a = P.hooked;
