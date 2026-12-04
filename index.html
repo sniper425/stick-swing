@@ -52,6 +52,7 @@
   <button class="bigbtn" id="btnPlay">▶ PLAY</button>
   <div class="grid" id="levelGrid"></div>
   <div class="hint">Mouse / touch / SPACE — hold to grapple, let go to release<br>R — restart level</div>
+  <div class="hint" style="margin-top:6px">Stick Swing v1.2</div>
 </div>
 
 <div class="overlay hidden" id="winOv">
@@ -327,8 +328,13 @@ function updateParticles(dt){
 function press(e){ if(mode !== 'play') return; ac(); holding = true; tryHook(); }
 function release(){ if(mode !== 'play') return; holding = false; releaseHook(); }
 canvas.addEventListener('pointerdown', press);
+window.addEventListener('pointerdown', e => { if(!e.target.closest || !e.target.closest('button')) press(e); });
+window.addEventListener('mousedown', e => { if(!e.target.closest || !e.target.closest('button')) press(e); });
+window.addEventListener('touchstart', e => { if(!e.target.closest || !e.target.closest('button')) press(e); }, { passive:true });
 window.addEventListener('pointerup', release);
 window.addEventListener('pointercancel', release);
+window.addEventListener('mouseup', release);
+window.addEventListener('touchend', release);
 window.addEventListener('keydown', e => {
   if(e.code === 'Space'){ e.preventDefault(); if(!e.repeat) press(); }
   if(e.code === 'KeyR' && mode === 'play'){ respawn(); levelTime = 0; }
