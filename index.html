@@ -51,8 +51,8 @@
   <div class="subtitle">Hold anywhere to hook. Release to fly.<br>Swing, bounce, reach the flag!</div>
   <button class="bigbtn" id="btnPlay">▶ PLAY</button>
   <div class="grid" id="levelGrid"></div>
-  <div class="hint">Mouse / touch / SPACE — hold to grapple, let go to release<br>R — restart level</div>
-  <div class="hint" style="margin-top:6px">Stick Swing v1.4</div>
+  <div class="hint">Mouse / touch — hold to grapple, let go to release<br>SPACE — hop &nbsp;·&nbsp; R — restart level</div>
+  <div class="hint" style="margin-top:6px">Stick Swing v1.5</div>
 </div>
 
 <div class="overlay hidden" id="winOv">
@@ -68,8 +68,24 @@
 
 <div id="toast"></div>
 
+<script src="https://sdk.crazygames.com/crazygames-sdk-v2.js"></script>
 <script>
 'use strict';
+/* ================= CrazyGames SDK v2 (no-op off-platform) ================= */
+const CG = (function(){
+  try {
+    if(window.CrazyGames && window.CrazyGames.SDK){
+      window.CrazyGames.SDK.init().then(() => {
+        try{ window.CrazyGames.SDK.game.sdkGameLoadingFinished(); }catch(e){}
+      }).catch(() => {});
+    }
+  } catch(e){}
+  function cg(){ return window.CrazyGames && window.CrazyGames.SDK; }
+  return {
+    gameplayStart(){ if(cg()){ try{ window.CrazyGames.SDK.game.gameplayStart(); }catch(e){} } },
+    gameplayStop(){ if(cg()){ try{ window.CrazyGames.SDK.game.gameplayStop(); }catch(e){} } }
+  };
+})();
 /* ============================== CORE ============================== */
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -86,6 +102,7 @@ const GRAV = 2150;            // gravity px/s^2
 const HOOK_RANGE = 545;       // max grapple distance
 const PUMP = 650;             // swing pump acceleration while hooked
 const SHORTEN = 70;           // rope shorten speed while holding (lifts player into the swing)
+const JUMP_V = 540;           // spacebar hop strength (light jump, ~68px)
 const REHOOK_GRACE = 0.35;    // seconds before the just-released anchor can be re-grabbed
 const AIR_DRAG = 0.06;        // tiny air drag
 
@@ -176,6 +193,7 @@ function respawn(){
   const L = LEVELS[levelIdx];
   P.x = L.spawn[0]; P.y = L.spawn[1]; P.vx = 0; P.vy = 0;
   P.hooked = null; P.dead = 0; holding = false;
+  if(mode === 'play'){ CG.gameplayStop(); CG.gameplayStart(); }
 }
 
 /* ============================== AUDIO ============================== */
@@ -193,6 +211,7 @@ function beep(f0, f1, dur, type, vol){
 const sfx = {
   hook(){ beep(500, 900, 0.07, 'square', 0.06); },
   release(){ beep(700, 300, 0.06, 'sine', 0.05); },
+  jump(){ beep(420, 760, 0.09, 'square', 0.06); },
   bounce(){ beep(180, 520, 0.14, 'sine', 0.14); },
   die(){ beep(300, 60, 0.3, 'sawtooth', 0.08); },
   win(){ [523,659,784,1046].forEach((f,i)=> setTimeout(()=>beep(f, f, 0.16, 'triangle', 0.12), i*90)); }
@@ -220,6 +239,11 @@ function tryHook(){
   }
 }
 function releaseHook(){ if(P.hooked){ P.lastA = P.hooked; P.lastT = tGlobal; P.hooked = null; sfx.release(); } }
+function jump(){
+  if(mode !== 'play' || finished || P.hooked || !P.grounded || P.vy < -50) return;
+  P.vy = -JUMP_V; P.grounded = false; sfx.jump();
+  burst(P.x, P.y + P.r, 4, '#dfe4ea');
+}
 
 function circleRectCollide(rx, ry, rw, rh){
   const cx = Math.max(rx, Math.min(P.x, rx + rw));
@@ -243,6 +267,7 @@ function collideSet(list, restitution, minBounce, isPad){
   for(const s of list){
     const hit = circleRectCollide(s[0], s[1], s[2], s[3]);
     if(!hit) continue;
+    if(hit.ny < -0.5) P.grounded = true;
     P.x += hit.nx * hit.pen; P.y += hit.ny * hit.pen;
     const vn = P.vx * hit.nx + P.vy * hit.ny;
     if(vn < 0){
@@ -267,6 +292,7 @@ function step(dt){
   }
   if(finished){ finishFx += dt; updateParticles(dt); return; }
   levelTime += dt;
+  P.grounded = false;
   if(holding && !P.hooked) tryHook();
 
   // gravity + drag
@@ -341,11 +367,11 @@ window.addEventListener('pointercancel', release);
 window.addEventListener('mouseup', release);
 window.addEventListener('touchend', release);
 window.addEventListener('keydown', e => {
-  if(e.code === 'Space'){ e.preventDefault(); if(!e.repeat) press(); }
+  if(e.code === 'Space'){ e.preventDefault(); if(!e.repeat) jump(); }
   if(e.code === 'KeyR' && mode === 'play'){ respawn(); levelTime = 0; }
   if(e.code === 'Escape') showMenu();
 });
-window.addEventListener('keyup', e => { if(e.code === 'Space') release(); });
+
 
 /* ============================== RENDER ============================== */
 function rr(x, y, w, h, r){
@@ -443,7 +469,7 @@ function draw(){
   if(levelIdx === 0 && mode === 'play' && levelTime < 5){
     ctx.fillStyle = 'rgba(47,53,66,0.75)';
     ctx.font = '700 19px Segoe UI, system-ui, sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('HOLD to hook the orange dot — RELEASE to fly!', W/2, H - 34);
+    ctx.fillText('HOLD to hook the orange dot — RELEASE to fly! SPACE to hop', W/2, H - 34);
   }
 }
 function drawStickman(){
@@ -492,15 +518,17 @@ function buildGrid(){
   });
 }
 function showMenu(){
+  CG.gameplayStop();
   mode = 'menu'; buildGrid();
   $('menuOv').classList.remove('hidden'); $('winOv').classList.add('hidden'); $('hud').style.display = 'none';
 }
 function startLevel(i){
-  loadLevel(i); mode = 'play';
+  loadLevel(i); mode = 'play'; CG.gameplayStart();
   $('menuOv').classList.add('hidden'); $('winOv').classList.add('hidden'); $('hud').style.display = 'flex';
 }
 function showWin(){
   if(mode !== 'play') return;
+  CG.gameplayStop();
   mode = 'win';
   $('winTime').textContent = 'Time: ' + levelTime.toFixed(1) + 's';
   const b = store.best(levelIdx);
